@@ -40,8 +40,7 @@ const MuscleVisualizer = () => {
     setError(null);
     try {
       const musclesParam = selectedMuscles.join(",");
-      const hexColor = color.replace("#", "");
-      const url = await visualizeMuscles(musclesParam, hexColor);
+      const url = await visualizeMuscles(musclesParam, color);
       setImageUrl(url);
     } catch (err) {
       setError("Failed to generate visualization. Please try again.");

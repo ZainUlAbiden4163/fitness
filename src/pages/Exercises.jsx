@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { searchExercises, getExercises, getEdbMuscles, getEquipments } from "../api/api";
+import { searchExercises, getExercises, getEdbMuscles, getEquipments, getExerciseById } from "../api/api";
 import Spinner from "../ui/Spinner";
 import Badge from "../ui/Badge";
 
@@ -16,6 +16,13 @@ const ExerciseModal = ({ exercise, onClose }) => {
         className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
+        {exercise._loading ? (
+          <div className="flex flex-col items-center justify-center py-24 gap-4">
+            <Spinner size="lg" />
+            <p className="text-zinc-500 text-sm">Loading exercise details...</p>
+          </div>
+        ) : (
+        <>
         {/* Header */}
         <div className="flex items-start justify-between p-6 border-b border-zinc-100">
           <div>
@@ -37,11 +44,15 @@ const ExerciseModal = ({ exercise, onClose }) => {
         </div>
 
         {/* GIF */}
-        {(exercise.gifUrl || exercise.imageUrl) && (
+        {exercise.imageUrl && (
           <div className="flex justify-center bg-zinc-50 p-6">
             <img
-              src={exercise.gifUrl || exercise.imageUrl}
+              src={exercise.imageUrl}
               alt={exercise.name}
+              onError={(e) => {
+                e.target.onerror = null;
+                e.target.src = "https://placehold.co/600x400/f4f4f5/71717a?text=Exercise+Image+Unavailable";
+              }}
               className="rounded-2xl max-h-64 object-contain"
             />
           </div>
@@ -77,6 +88,8 @@ const ExerciseModal = ({ exercise, onClose }) => {
             </div>
           )}
         </div>
+        </>
+        )}
       </div>
     </div>
   );
@@ -89,10 +102,14 @@ const ExerciseCard = ({ exercise, onClick }) => (
     className="bg-white rounded-2xl border border-zinc-100 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-200 cursor-pointer overflow-hidden group"
   >
     <div className="bg-zinc-50 flex items-center justify-center h-44 overflow-hidden">
-      {(exercise.gifUrl || exercise.imageUrl) ? (
+      {exercise.imageUrl ? (
         <img
-          src={exercise.gifUrl || exercise.imageUrl}
+          src={exercise.imageUrl}
           alt={exercise.name}
+          onError={(e) => {
+            e.target.onerror = null;
+            e.target.src = "https://placehold.co/400x400/f4f4f5/71717a?text=No+Image";
+          }}
           className="h-full w-full object-contain group-hover:scale-105 transition-transform duration-300"
         />
       ) : (
@@ -123,9 +140,34 @@ const Exercises = () => {
   const [selectedBodyPart, setSelectedBodyPart] = useState("");
   const [loading, setLoading] = useState(false);
   const [selectedExercise, setSelectedExercise] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
 
   const bodyParts = ["back", "cardio", "chest", "lower arms", "lower legs", "neck", "shoulders", "upper arms", "upper legs", "waist"];
+
+  const handleExerciseClick = async (exercise) => {
+    // If exercise already has full details, show it directly
+    if (exercise.instructions || exercise.targetMuscles || exercise.equipments) {
+      setSelectedExercise(exercise);
+      return;
+    }
+    // Otherwise fetch full details by exerciseId
+    if (exercise.exerciseId) {
+      setLoadingDetail(true);
+      setSelectedExercise({ ...exercise, _loading: true });
+      try {
+        const fullExercise = await getExerciseById(exercise.exerciseId);
+        setSelectedExercise(fullExercise);
+      } catch (err) {
+        console.error("Failed to load exercise details:", err);
+        setSelectedExercise(exercise); // Show what we have
+      } finally {
+        setLoadingDetail(false);
+      }
+    } else {
+      setSelectedExercise(exercise);
+    }
+  };
 
   useEffect(() => {
     const loadFilters = async () => {
@@ -133,8 +175,11 @@ const Exercises = () => {
         const [m, e] = await Promise.all([getEdbMuscles(), getEquipments()]);
         setMuscles(m || []);
         setEquipments(e || []);
+        // Trigger initial search
+        handleSearch();
       } catch (err) {
         console.error("Failed to load filters:", err);
+        handleSearch(); // Still try to load exercises
       }
     };
     loadFilters();
@@ -146,25 +191,29 @@ const Exercises = () => {
     try {
       let data = [];
       if (searchQuery.trim()) {
-        data = await searchExercises(searchQuery.trim());
+        data = await getExercises(searchQuery.trim());
       } else {
         data = await getExercises();
       }
 
       if (selectedMuscle) {
-        data = data.filter((e) =>
-          e.target?.toLowerCase() === selectedMuscle.toLowerCase() ||
-          e.secondaryMuscles?.includes(selectedMuscle.toLowerCase())
-        );
+        const targetMuscleLower = selectedMuscle.toLowerCase();
+        data = data.filter((e) => {
+          const targetMatch = e.target?.toLowerCase().includes(targetMuscleLower);
+          const secondaryMatch = e.secondaryMuscles?.some(m => m.toLowerCase().includes(targetMuscleLower));
+          return targetMatch || secondaryMatch;
+        });
       }
       if (selectedEquipment) {
+        const eqLower = selectedEquipment.toLowerCase();
         data = data.filter((e) =>
-          e.equipment?.toLowerCase() === selectedEquipment.toLowerCase()
+          e.equipment?.toLowerCase().includes(eqLower)
         );
       }
       if (selectedBodyPart) {
+        const bpLower = selectedBodyPart.toLowerCase();
         data = data.filter((e) =>
-          e.bodyPart?.toLowerCase() === selectedBodyPart.toLowerCase()
+          e.bodyPart?.toLowerCase().includes(bpLower)
         );
       }
 
@@ -303,7 +352,7 @@ const Exercises = () => {
               <ExerciseCard
                 key={exercise.exerciseId || exercise.id || exercise.name + index}
                 exercise={exercise}
-                onClick={setSelectedExercise}
+                onClick={handleExerciseClick}
               />
             ))}
           </div>

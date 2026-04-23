@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const BASE_URL = "http://localhost:8000";
+const BASE_URL = "https://muscle-visualizer-api.onrender.com";
 
 const api = axios.create({
   baseURL: BASE_URL,
@@ -11,7 +11,30 @@ const extractData = (data) => {
   if (data && data.success && data.data) {
     return data.data;
   }
+  if (data && data.detail) {
+    throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
+  }
   return data;
+};
+
+const normalizeExercise = (d) => {
+  if (!d) return d;
+  
+  // Robust image selection
+  let image = d.imageUrl || d.gifUrl;
+  if (!image && d.imageUrls) {
+    image = d.imageUrls["480p"] || d.imageUrls["360p"] || d.imageUrls["720p"] || Object.values(d.imageUrls)[0];
+  }
+
+  return {
+    ...d,
+    imageUrl: image,
+    bodyPart: Array.isArray(d.bodyParts) ? d.bodyParts.join(", ") : d.bodyPart || "",
+    target: Array.isArray(d.targetMuscles) ? d.targetMuscles.join(", ") : d.target || "",
+    equipment: Array.isArray(d.equipments) ? d.equipments.join(", ") : d.equipment || "",
+    secondaryMuscles: d.secondaryMuscles || [],
+    instructions: d.instructions || [],
+  };
 };
 
 // ============ MUSCLE VISUALIZATION ============
@@ -23,7 +46,7 @@ export const getMuscles = async () => {
 };
 
 // Muscle highlight image
-export const visualizeMuscles = async (muscles, color = "FF0000") => {
+export const visualizeMuscles = async (muscles, color = "#FF0000") => {
   const res = await api.get("/api/v1/visualize/muscles", {
     params: { muscles, color },
     responseType: "blob",
@@ -47,13 +70,16 @@ export const visualizeWorkout = async (
   secondaryMuscles,
   secondaryMusclesColor
 ) => {
+  const params = {
+    targetMuscles,
+    targetMusclesColor,
+  };
+  if (secondaryMuscles) {
+    params.secondaryMuscles = secondaryMuscles;
+    params.secondaryMusclesColor = secondaryMusclesColor;
+  }
   const res = await api.get("/api/v1/visualize/workout", {
-    params: {
-      targetMuscles,
-      targetMusclesColor,
-      secondaryMuscles,
-      secondaryMusclesColor,
-    },
+    params,
     responseType: "blob",
   });
   return URL.createObjectURL(res.data);
@@ -87,10 +113,11 @@ export const getExercises = async (name, keywords) => {
   const res = await api.get("/api/v1/edb/exercises", {
     params: { name, keywords },
   });
-  return extractData(res.data);
+  const data = extractData(res.data);
+  return Array.isArray(data) ? data.map(normalizeExercise) : data;
 };
 
 export const getExerciseById = async (exercise_id) => {
-  const res = await api.get(`/api/v1/edb/exercises/${exercise_id}`);
-  return extractData(res.data);
+  const raw = await api.get(`/api/v1/edb/exercises/${exercise_id}`);
+  return normalizeExercise(extractData(raw.data));
 };
